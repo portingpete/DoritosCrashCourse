@@ -2,6 +2,8 @@ from pathlib import Path
 import struct
 import sys
 import unittest
+import tempfile
+from unittest.mock import patch
 ROOT=Path(__file__).resolve().parents[1]
 sys.path.insert(0,str(ROOT/'tools'))
 from engine_assets import AssetError,read_animation,read_scene,read_static_mesh,read_collision_mesh
@@ -41,6 +43,40 @@ def collision_mesh():
 
 
 class EngineAssetsTests(unittest.TestCase):
+    def test_publish_complete_asset_bundle(self):
+        from prepare_engine_assets import prepare
+        def convert(pak, output, character):
+            output.mkdir()
+            (output / 'diffuse-0.png').write_text(character)
+            if character == 'interrupted':
+                raise OSError('conversion interrupted')
+            (output / 'character.dne').write_text(character)
+            return {'character': character}
+
+        parent = ROOT / 'build_native'
+        parent.mkdir(exist_ok=True)
+        with tempfile.TemporaryDirectory(dir=parent) as temporary, patch('prepare_engine_assets._convert', convert):
+            root = Path(temporary)
+            (root / 'character.dne').write_text('legacy')
+            marker = root / 'active-bundle.txt'
+            with self.assertRaises(OSError):
+                prepare(None, root, 'interrupted')
+            self.assertFalse(marker.exists())
+            self.assertEqual((root / 'character.dne').read_text(), 'legacy')
+            prepare(None, root, 'first')
+            first = root / marker.read_text()
+            with self.assertRaises(OSError):
+                prepare(None, root, 'interrupted')
+            self.assertEqual(root / marker.read_text(), first)
+            prepare(None, root, 'second')
+            second = root / marker.read_text()
+            self.assertNotEqual(first, second)
+            for folder, name in [(first, 'first'), (second, 'second')]:
+                self.assertEqual((folder / 'character.dne').read_text(), name)
+                self.assertEqual((folder / 'diffuse-0.png').read_text(), name)
+            prepare(None, root, 'second')
+            self.assertEqual(root / marker.read_text(), second)
+
     def test_native_script_string_width_conversion_and_bounds(self):
         # Independently authored Lua 5.1 prototype: return a string constant.
         text=b'native-test\0';constant=b'checkpoint\0'

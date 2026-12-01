@@ -4,6 +4,8 @@ import argparse
 from dataclasses import asdict
 import hashlib
 import json
+import os
+import tempfile
 from pathlib import Path
 import struct
 import sys
@@ -22,7 +24,41 @@ from engine_actors import prepare_actors
 
 def prepare(pak: Path, output: Path, character='cj'):
     output = private_output(output)
-    _no_links(output)
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output, prefix='.converting-') as temporary:
+        staging = Path(temporary)
+        bundle = staging / 'assets'
+        result = _convert(pak, bundle, character)
+        # A reader pins this directory when opening the catalog. Keep published
+        # generations immutable so it can finish even during another conversion.
+        digest_tree = hashlib.sha256()
+        for path in sorted(bundle.rglob('*')):
+            if path.is_file():
+                digest_tree.update(path.relative_to(bundle).as_posix().encode() + b'\0')
+                digest_tree.update(hashlib.sha256(path.read_bytes()).digest())
+        name = 'bundle-' + digest_tree.hexdigest()
+        destination = output / name
+        _no_links(destination)
+        try:
+            bundle.rename(destination)
+        except OSError:
+            # A previous or concurrent conversion may have published this hash.
+            if not destination.is_dir():
+                raise
+            for path in bundle.rglob('*'):
+                other = destination / path.relative_to(bundle)
+                _no_links(other)
+                if path.is_file() and (not other.is_file() or other.read_bytes() != path.read_bytes()):
+                    raise AssetError(f'Published asset bundle differs from its hash: {other}')
+        marker = output / 'active-bundle.txt'
+        _no_links(marker)
+        pending = staging / 'active-bundle.txt'
+        pending.write_bytes(name.encode('ascii'))
+        os.replace(pending, marker)
+        return result
+
+
+def _convert(pak: Path, output: Path, character):
     originals = original_inputs(pak)
     skeleton = read_csf(originals['data/art/_avatar/p_test.csf'])
     pack = resolve_pack(character)

@@ -133,6 +133,7 @@ bool HammerController::tick(float seconds) {
 struct CourseActorSystem::Impl {
     const Actors& assets;const CourseActors& course;
     std::vector<HammerController> controllers;
+    std::vector<ScriptObjectPtr> objects;
     std::vector<ActorNotice> notices;
     std::set<std::pair<uint32_t,std::string>> noticed;
     Impl(const Actors& data,uint32_t id):assets(data),course(data.courses.at(id)) {
@@ -163,7 +164,9 @@ struct CourseActorSystem::Impl {
         }
     };
 };
-CourseActorSystem::CourseActorSystem(const Actors& assets,uint32_t course):impl(std::make_shared<Impl>(assets,course)) {}
+CourseActorSystem::CourseActorSystem(const Actors& assets,uint32_t course):impl(std::make_shared<Impl>(assets,course)) {
+    for(size_t i=0;i<impl->controllers.size();++i)impl->objects.push_back(std::make_shared<Impl::Object>(impl,i));
+}
 void CourseActorSystem::tick(float seconds) {
     need(std::isfinite(seconds)&&seconds>=0&&seconds<=1,"Invalid actor system delta");
     for(uint32_t i=0;i<impl->controllers.size();++i) {
@@ -186,8 +189,8 @@ ScriptObjectPtr CourseActorSystem::lookup(uint32_t chunk,std::string_view name) 
         if(found!=SIZE_MAX)ambiguous=true;else found=i;
     }
     if(preferredAmbiguous)return {};
-    if(preferred!=SIZE_MAX)return std::make_shared<Impl::Object>(impl,preferred);
-    if(found==SIZE_MAX||ambiguous)return {};return std::make_shared<Impl::Object>(impl,found);
+    if(preferred!=SIZE_MAX)return impl->objects[preferred];
+    if(found==SIZE_MAX||ambiguous)return {};return impl->objects[found];
 }
 std::vector<HammerState> CourseActorSystem::states() const {
     std::vector<HammerState> result;for(const auto& controller:impl->controllers)result.push_back(controller.state());return result;

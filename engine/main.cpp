@@ -1,4 +1,5 @@
 #include "model.h"
+#include "asset_bundle.h"
 #include "world.h"
 #include "collision.h"
 #include "locomotion.h"
@@ -33,13 +34,6 @@ using namespace DirectX;
 using namespace Doritos::Engine;
 namespace {
 void check(HRESULT status,const char* message) { if(FAILED(status))throw std::runtime_error(message); }
-void localPath(const std::filesystem::path& path) {
-    for(auto cursor=std::filesystem::absolute(path);!cursor.empty();) {
-        DWORD flags=GetFileAttributesW(cursor.c_str());
-        if(flags!=INVALID_FILE_ATTRIBUTES && (flags&FILE_ATTRIBUTE_REPARSE_POINT))throw std::runtime_error("Native engine refuses linked asset/output paths");
-        auto parent=cursor.parent_path(); if(parent==cursor)break; cursor=parent;
-    }
-}
 struct Options {
     std::filesystem::path assets=L"build_native/engine_inputs", evidence;
     bool hidden=false, verify=false, check=false, coursePreview=false, verifyCourses=false;
@@ -67,7 +61,7 @@ Options options(int argc,wchar_t** argv) {
        ||(result.verifyPlayer&&result.verifyConveyors)||(result.verifyConveyors&&result.level!=0)
        ||(result.verifyActors&&(result.coursePlay||result.verifyCourses||result.level!=0)))
         throw std::runtime_error("Choose one native verification mode");
-    localPath(result.assets);
+    result.assets=assetDirectory(result.assets);
     if(result.verify) {
         result.evidence=std::filesystem::absolute(result.evidence); localPath(result.evidence);
         if(std::filesystem::exists(result.evidence))throw std::runtime_error("Choose a fresh verification output directory");
@@ -133,6 +127,7 @@ struct Renderer {
     std::array<XMFLOAT4,4> lightDirections{},lightColors{};
     GpuMesh floor;
     uint64_t frames=0,draws=0;
+    std::array<uint64_t,15> courseDraws{};
     // Persistent unscaled kernel/effect time, independent of actor/race resets.
     double effectTime=0;
     void advanceEffects(double unscaledDelta) { effectTime=advanceEffectClock(effectTime,unscaledDelta); }
@@ -267,6 +262,7 @@ float4 pixelMain(Output i):SV_TARGET { float4 color=diffuse.Sample(linearSampler
             if(cullDistant&&std::abs(instance.transform._41-focus.x)>100)continue;
             auto& mesh=gpu.meshes.at(instance.mesh);
             for(const auto& surface:world.meshes[instance.mesh].surfaces) {
+                if(!surface.count)continue;
                 const auto& material=world.materials[surface.material];mesh.texture=gpu.textures.at(surface.material);
                 auto tint=material.color;tint.w*=instance.opacity;
                 draw(mesh,XMLoadFloat4x4(&instance.transform),viewProjection,surface.first,surface.count,tint,material.lit,materialUvOffset(material,effectTime));
@@ -324,7 +320,9 @@ float4 pixelMain(Output i):SV_TARGET { float4 color=diffuse.Sample(linearSampler
         auto projection=XMMatrixPerspectiveFovRH(fov,1280.f/720,.05f,250.f), viewProjection=view*projection;
         if(world) {
             if(environment)drawWorld(*environment,environmentGeometry,course,viewProjection,focus,false);
+            const auto beforeCourse=draws;
             drawWorld(*world,courseGeometry,course,viewProjection,focus,true);
+            courseDraws.at(course)+=draws-beforeCourse;
             if(actors)drawActors(*actors,dynamics,course,viewProjection,focus);
         } else draw(floor,XMMatrixIdentity(),viewProjection);
         const Clip* clip=nullptr; for(const auto& c:model.clips)if(c.name==player.animation)clip=&c;
@@ -522,9 +520,10 @@ int verifyConveyors(const Options& option,NativeWindow& window,Renderer& rendere
 int wmain(int argc,wchar_t** argv) {
     try {
         auto option=options(argc,argv); localPath(option.assets/L"character.dne"); auto model=loadModel(option.assets/L"character.dne");
+        if(model.courses.size()!=15)throw std::runtime_error("Native character requires the complete course catalog");
         std::cout<<"[INDEPENDENT ENGINE] bones="<<model.bones.size()<<" courses="<<model.courses.size()<<" clips="<<model.clips.size()<<" no_xex=1 no_guest_memory=1\n";
         if(option.check) {
-            if(std::filesystem::exists(option.assets/L"scripts.dnl")) {
+            if(option.coursePlay||std::filesystem::exists(option.assets/L"scripts.dnl")) {
                 localPath(option.assets/L"scripts.dnl");auto chunks=loadScripts(option.assets/L"scripts.dnl");ScriptVm vm;
                 for(auto& chunk:chunks)vm.validate(chunk.code,chunk.source+":"+chunk.actor+":"+chunk.field);
                 std::cout<<"[NATIVE SCRIPT CHECK] compiled_chunks="<<chunks.size()<<" native_lua=1 scene_bindings=partial\n";
@@ -624,7 +623,7 @@ int wmain(int argc,wchar_t** argv) {
             auto settings=loadMovementSettings(option.assets/L"movement.dnp");collisions=loadCollision(option.assets/L"static-collision.dnc");
             actor=std::make_unique<CoursePlayer>(model,settings);actor->reset(world->courses[option.level].spawn,CourseStart::Startup,model.courses[option.level].theme);
             scene=loadScene(option.assets/L"scene.dns");scriptChunks=loadScripts(option.assets/L"scripts.dnl");
-            session=std::make_unique<CourseSession>(scene->courses[option.level],scriptChunks,model.courses[option.level].theme,settings.feetOffset,settings.feetRadii,
+            session=std::make_unique<CourseSession>(scene->courseById(option.level),scriptChunks,model.courses[option.level].theme,settings.feetOffset,settings.feetRadii,
                 [&](uint32_t chunk,std::string_view name){return dynamics?dynamics->lookup(chunk,name):ScriptObjectPtr{};});
             auto hit=collisions[option.level].scene.ray(actor->position,{0,0,-1},10);
             if(!hit)throw std::runtime_error("Native player start has no static floor");baseHeight=hit->position.z;
@@ -635,7 +634,7 @@ int wmain(int argc,wchar_t** argv) {
         float maximumHeight=0; uint64_t ticks=0; float accumulator=0;size_t loggedIssues=0;
         std::ofstream trace;
         if(option.verifyPlayer) { trace.open(option.evidence/L"positions.csv");trace<<"tick,time,course,x,y,z,vx,vz,grounded,jumps,horizontal,jump_pressed,jump_held\n"<<std::setprecision(10);if(!trace)throw std::runtime_error("Cannot create native player trace"); }
-        std::array<uint64_t,15> courseDraws{};
+        const auto& courseDraws=renderer.courseDraws;
         auto previous=std::chrono::steady_clock::now(),deadline=previous;
         while(window.events()) {
             auto now=std::chrono::steady_clock::now(); float elapsed=std::chrono::duration<float>(now-previous).count(); previous=now;
@@ -658,7 +657,7 @@ int wmain(int argc,wchar_t** argv) {
                 if(actor) {
                     actor->reset(focus,CourseStart::Startup,model.courses[course].theme);
                     auto settings=loadMovementSettings(option.assets/L"movement.dnp");
-                    session=std::make_unique<CourseSession>(scene->courses[course],scriptChunks,model.courses[course].theme,settings.feetOffset,settings.feetRadii,
+                    session=std::make_unique<CourseSession>(scene->courseById(course),scriptChunks,model.courses[course].theme,settings.feetOffset,settings.feetRadii,
                         [&](uint32_t chunk,std::string_view name){return dynamics?dynamics->lookup(chunk,name):ScriptObjectPtr{};});
                     loggedIssues=0;
                 }
@@ -690,9 +689,8 @@ int wmain(int argc,wchar_t** argv) {
                 pendingJump=false;accumulator-=step;++ticks;maximumHeight=std::max(maximumHeight,player.position.z-baseHeight);
             }
             if(option.verifyCourses) { course=std::min(unsigned(player.clock),14u);focus=world->courses[course].inspection; }
-            auto beforeDraws=renderer.draws;renderer.frame(model,player,course,world?&*world:nullptr,focus,actor.get(),backdrop?&*backdrop:nullptr,
+            renderer.frame(model,player,course,world?&*world:nullptr,focus,actor.get(),backdrop?&*backdrop:nullptr,
                 environment?&environment->stageForCourse(course):nullptr,session.get(),actors?&*actors:nullptr,actor?dynamics.get():nullptr);
-            if(world)courseDraws[course]+=renderer.draws-beforeDraws;
             if(option.verifyPlayer) {
                 if(captured<4 && actor->clock>=std::array<double,4>{1.4,1.7,2.15,3.6}[captured]) { renderer.capture(option.evidence/(L"player-"+std::to_wstring(captured)+L".bmp"));++captured; }
             } else if(option.verifyCourses) {
@@ -709,7 +707,7 @@ int wmain(int argc,wchar_t** argv) {
             if(option.verifyCourses)passed &= std::all_of(courseDraws.begin(),courseDraws.end(),[](auto draws){return draws>4;});
             std::ofstream report(option.evidence/L"result.json"); report<<"{\"passed\":"<<(passed?"true":"false")<<",\"runtime\":\"independent-native\",\"scope\":\""<<(actor?"starting-platform-native-movement":world?"static-course-inspection":"character-animation-arena")<<"\",\"native_ticks\":"<<ticks<<",\"draws\":"<<renderer.draws<<",\"frames\":"<<renderer.frames<<",\"player_x\":"<<player.position.x<<",\"maximum_height\":"<<maximumHeight<<",\"captures\":"<<captured<<",\"courses_in_catalog\":"<<model.courses.size()<<",\"uses_xex\":false,\"uses_guest_memory\":false";
             if(actor)report<<",\"course\":"<<course<<",\"player_z\":"<<actor->position.z<<",\"grounded\":"<<(actor->grounded?"true":"false")<<",\"jumps\":"<<actor->jumps<<",\"landings\":"<<actor->landings;
-            if(session)report<<",\"scene_records\":"<<scene->courses[course].records.size()<<",\"script_issues\":"<<session->issues().size()<<",\"checkpoints\":"<<session->checkpointCount()<<",\"respawns\":"<<session->respawnCount();
+            if(session)report<<",\"scene_records\":"<<scene->courseById(course).records.size()<<",\"script_issues\":"<<session->issues().size()<<",\"checkpoints\":"<<session->checkpointCount()<<",\"respawns\":"<<session->respawnCount();
             report<<",\"course_draws\":[";
             for(size_t i=0;i<courseDraws.size();++i) { if(i)report<<',';report<<courseDraws[i]; }report<<"]}\n";
             if(!report || !passed)throw std::runtime_error("Independent native verification did not complete");

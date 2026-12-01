@@ -1,4 +1,4 @@
-add_library(DoritosEngineCore STATIC model.cpp world.cpp collision.cpp locomotion.cpp player.cpp environment.cpp scene.cpp)
+add_library(DoritosEngineCore STATIC asset_bundle.cpp model.cpp world.cpp collision.cpp locomotion.cpp player.cpp environment.cpp scene.cpp)
 include(lua.cmake)
 add_library(DoritosEngineScripts STATIC scripts.cpp)
 target_link_libraries(DoritosEngineScripts PUBLIC DoritosLua51 DoritosEngineCore)

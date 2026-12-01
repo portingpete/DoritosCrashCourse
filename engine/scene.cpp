@@ -31,6 +31,11 @@ bool scriptField(const std::string& field) {
 }
 }
 
+const CourseScene& Scene::courseById(uint32_t id) const {
+    auto found=std::find_if(courses.begin(),courses.end(),[id](const auto& course){return course.id==id;});
+    need(found!=courses.end(),"Requested course is missing from native scene catalog");
+    return *found;
+}
 Scene loadScene(const std::filesystem::path& path) {
     AssetReader input(path);Scene scene;
     need(input.read<uint32_t>()==0x31534e44&&input.read<uint32_t>()==1,"Unsupported independent scene asset");

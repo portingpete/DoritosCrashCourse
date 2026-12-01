@@ -190,6 +190,9 @@ class EngineSceneTests(unittest.TestCase):
     @unittest.skipUnless(os.environ.get('DORITOS_SCENE_ASSET_SOURCE'), 'Optional user-owned scene input')
     def test_owned_all_courses_script_references_and_finish_masks(self):
         source = Path(os.environ['DORITOS_SCENE_ASSET_SOURCE'])
+        marker = source / 'active-bundle.txt'
+        if marker.is_file():
+            source = source / marker.read_text(encoding='ascii')
         scenes = {path: [SceneRecord(**record) for record in rows] for path, rows in
                   json.loads((source / 'source-scenes.json').read_text()).items()}
         catalog = json.loads((source / 'manifest.json').read_text())['courses']

@@ -1,4 +1,5 @@
 #include "session.h"
+#include "asset_bundle.h"
 #include <algorithm>
 #include <cmath>
 #include <iostream>
@@ -45,6 +46,7 @@ CourseScene scene() {
 }
 const char* checkpointLibrary=R"(
 function NativeCheckpoint()
+    assert(me == scene[me.Name] and me == owner and me ~= collided)
     me.Resources[2]='FXFX:native-flame'
     me.Resources[3]='FXFX:native-crowd'
     assert(game.GetPlayerCount()==1)
@@ -56,6 +58,11 @@ function NativeCheckpoint()
 end
 )";
 void contextCheckpointAndRespawn() {
+    Scene sparse; sparse.courses.push_back(scene()); sparse.courses.front().id=7;
+    check(&sparse.courseById(7)==&sparse.courses.front(),"Sparse scene ID resolved to the wrong course");
+    bool missing=false;
+    try { (void)sparse.courseById(0); } catch(const std::runtime_error&) { missing=true; }
+    check(missing,"Missing scene ID silently selected another course");
     auto model=testModel();auto settings=testSettings();CoursePlayer player(model,settings);player.reset({-100,0,0});
     auto authored=scene();std::vector<ScriptChunk> scripts={source(checkpointLibrary),source("NativeCheckpoint()","first"),
         source("NativeCheckpoint()","second"),source("me.Resources[4]='FXFX:respawn'","first","OnRespawnScript")};
@@ -242,7 +249,7 @@ void ownedAssets(const std::filesystem::path& directory) {
 int main(int argc,char** argv) {
     try {
         contextCheckpointAndRespawn();countersCooldownAndUnsupported();ownedDelayCleanupAndActorLookup();transformedContactAndFinishTimer();
-        if(argc==2)ownedAssets(argv[1]);else check(argc==1,"Usage: NativeSessionTests [private-assets-directory]");
+        if(argc==2)ownedAssets(assetDirectory(argv[1]));else check(argc==1,"Usage: NativeSessionTests [private-assets-directory]");
         std::cout<<"Native session checkpoint contexts, contacts, cooldown, exact respawn and finish-line timer checks passed\n";return 0;
     } catch(const std::exception& error) { std::cerr<<"Native session test: "<<error.what()<<'\n';return 1; }
 }

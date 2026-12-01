@@ -132,6 +132,7 @@ struct CourseSession::Impl {
     uint64_t respawns=0,checkpoints=0;
     bool crossed=false,cinematic=false,respawnRequested=false;
     ScriptObjectPtr fighter;
+    std::vector<ScriptObjectPtr> actors;
 
     struct ResourcesObject final:ScriptObject {
         Impl& owner;size_t record;
@@ -226,7 +227,7 @@ struct CourseSession::Impl {
             }
             if(!candidate&&owner.actorLookup)if(auto actor=owner.actorLookup(chunk,name))return actor;
             requireSession(candidate.has_value(),"Referenced scene actor is outside the implemented native trigger scene");
-            return ScriptObjectPtr(std::make_shared<ActorObject>(owner,*candidate,owner.fighter));
+            return owner.actors[*candidate];
         }
     };
 
@@ -235,8 +236,11 @@ struct CourseSession::Impl {
         requireSession(theme<3&&scene.records.size()<=4096,"Native session catalog outside budget");
         for(float value:{feetOffset.x,feetOffset.y,feetOffset.z})requireSession(std::isfinite(value),"Invalid native session feet offset");
         for(float value:{feetRadii.x,feetRadii.y,feetRadii.z})requireSession(std::isfinite(value)&&value>0,"Invalid native session feet radii");
+        fighter=std::make_shared<FighterObject>(*this);
+        actors.reserve(scene.records.size());
         triggerState.reserve(scene.records.size());
         for(size_t i=0;i<scene.records.size();++i) {
+            actors.push_back(std::make_shared<ActorObject>(*this,i,fighter));
             auto& record=scene.records[i];SessionTriggerState state;
             state.enabled=record.enabled;state.supported=record.supported;state.error=record.exclusion;
             state.resources.assign(record.resources.rbegin(),record.resources.rend());
@@ -251,7 +255,6 @@ struct CourseSession::Impl {
             triggerState.push_back(std::move(state));
             if(!triggerState.back().supported)issue(i,"trigger",triggerState.back().error);
         }
-        fighter=std::make_shared<FighterObject>(*this);
         auto game=std::make_shared<FunctionObject>();
         game->methods["GetPlayerCount"]=[](auto arguments)->ScriptValue { requireSession(arguments.empty(),"GetPlayerCount does not accept arguments");return 1.; };
         game->methods["GetCurrentTheme"]=[this](auto arguments)->ScriptValue {
@@ -328,7 +331,7 @@ struct CourseSession::Impl {
                                "Native session script reference is unavailable");
                 auto& chunk=scripts[size_t(reference.catalogIndex)];
                 requireSession(sameLocation(reference,chunk),"Native session script location differs from catalog");
-                auto invocation=ScriptObjectPtr(std::make_shared<ActorObject>(*this,index,fighter));
+                auto invocation=actors[index];
                 bool sendToToucher=field=="Command"&&record.sendToToucher;
                 ScriptContext context{{"me",sendToToucher?fighter:invocation},{"owner",invocation},{"collided",fighter}};
                 auto id=vm.start(chunk.code,record.name+":"+reference.field,std::move(context),sendToToucher?fighterOwner:index+1);

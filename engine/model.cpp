@@ -43,12 +43,12 @@ Model loadModel(const std::filesystem::path& path) {
         need(bone.parent >= -1 && bone.parent < int32_t(boneCount) && bone.parent != int32_t(i), "Invalid native bone hierarchy");
         bone.rest=input.transform(); bone.inverseBind=input.transform(); model.bones.push_back(bone);
     }
-    uint64_t totalVertices=0,totalIndices=0;
+    uint64_t referencedVertices=0,totalIndices=0;
     for (uint32_t i=0;i<meshCount;++i) {
         Mesh mesh; mesh.texture=input.count(3);
-        auto vertices=input.count(64000), indices=input.count(192000);
-        totalVertices+=vertices; totalIndices+=indices;
-        need(vertices && indices && indices%3==0 && totalVertices<=64000 && totalIndices<=192000, "Native character geometry budget exceeded");
+        auto vertices=input.count(65535), indices=input.count(192000);
+        totalIndices+=indices;
+        need(vertices && indices && indices%3==0 && totalIndices<=192000, "Native character geometry budget exceeded");
         mesh.vertices.resize(vertices); mesh.indices.resize(indices);
         for (auto& vertex:mesh.vertices) {
             vertex.position=input.vector(); vertex.normal=input.vector(); vertex.uv={input.number(),input.number()};
@@ -57,7 +57,14 @@ Model loadModel(const std::filesystem::path& path) {
             for (auto& weight:vertex.weights) { weight=input.number(); need(weight>=0 && weight<=1,"Invalid native skin weight"); sum+=weight; }
             need(std::abs(sum-1)<.002f,"Native skin weights are not normalized");
         }
-        for (auto& index:mesh.indices) { index=input.read<uint32_t>(); need(index<vertices,"Native triangle index outside mesh"); }
+        std::vector<bool> referenced(vertices);
+        for (auto& index:mesh.indices) {
+            index=input.read<uint32_t>();
+            need(index<vertices,"Native triangle index outside mesh");
+            referenced[index]=true;
+        }
+        referencedVertices+=std::count(referenced.begin(),referenced.end(),true);
+        need(referencedVertices<=64000,"Native character referenced vertex budget exceeded");
         model.meshes.push_back(std::move(mesh));
     }
     const auto clips=input.count(128);
@@ -95,6 +102,7 @@ Model loadModel(const std::filesystem::path& path) {
         for (uint32_t j=0;j<chunks;++j) { Chunk chunk; chunk.name=input.string(); chunk.actors=input.count(65536); course.chunks.push_back(std::move(chunk)); }
         model.courses.push_back(std::move(course));
     }
+    std::sort(model.courses.begin(),model.courses.end(),[](const Course& a,const Course& b){return a.id<b.id;});
     input.end(); (void)samplePose(model,nullptr,0); return model;
 }
 

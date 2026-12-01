@@ -90,6 +90,9 @@ int main() {
         rejects([&]{collision.ray({},{},1);});
         auto sweep=collision.sweepEllipsoid({5,5,2},{.5f,.5f,.8f},{0,0,-100});
         expect(sweep&&near(sweep->fraction,.012f)&&near(sweep->normal.z,1),"Native ellipsoid tunneled through thin floor");
+        auto grazing=collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,-2});
+        expect(grazing&&grazing->fraction==0&&near(grazing->normal.z,1),"Shallow initial overlap missed inward motion");
+        expect(!collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,1}),"Shallow contact blocked separation");
         auto moved=collision.moveEllipsoid({5,5,2},{.5f,.5f,.8f},{2,0,-100});
         expect(near(moved.position.x,7)&&std::abs(moved.position.z-.8f)<.001f,"Native slide lost floor-tangent displacement");
         auto overlap=collision.moveEllipsoid({5,5,.25f},{.5f,.5f,.5f},{});

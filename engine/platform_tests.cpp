@@ -1,4 +1,5 @@
 #include "collision.h"
+#include "asset_bundle.h"
 #include <windows.h>
 #include <cmath>
 #include <cstring>
@@ -143,7 +144,7 @@ int main(int argc,char** argv) {
         bad=Fixture{};bad.data.pop_back();reject(bad);
         bad=Fixture{};bad.add(0u);reject(bad);
         if(argc==2) {
-            auto owned=loadCollision(std::filesystem::path(argv[1])/"static-collision.dnc");size_t platformTotal=0,triangleTotal=0;
+            auto owned=loadCollision(assetDirectory(argv[1])/"static-collision.dnc");size_t platformTotal=0,triangleTotal=0;
             expect(owned.size()==15,"Owned native platform catalog is incomplete");
             for(const auto& course:owned) {
                 expect(course.scene.platformCount()>0,"Owned native platform metadata is missing");

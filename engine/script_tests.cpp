@@ -1,4 +1,5 @@
 #include "scripts.h"
+#include "asset_bundle.h"
 #include <windows.h>
 #include <array>
 #include <cmath>
@@ -348,7 +349,9 @@ int main(int argc,char** argv) {
     try {
         scheduler();frameScheduler();failures();logsAndOwnedDelays();allocation();objects();contexts();objectLifetime();bundle();
         if(argc>1) {
-            auto chunks=loadScripts(argv[1]);ScriptVm vm;
+            const std::filesystem::path path=argv[1];
+            const auto file=path.filename()=="scripts.dnl"?assetDirectory(path.parent_path())/path.filename():path;
+            auto chunks=loadScripts(file);ScriptVm vm;
             for(auto& chunk:chunks)vm.validate(chunk.code,chunk.source+":"+chunk.actor+":"+chunk.field);
             std::cout<<"Native Lua asset prototypes validated="<<chunks.size()<<"\n";
         }

@@ -180,6 +180,10 @@ std::optional<SweepHit> CollisionScene::sweepEllipsoid(XMFLOAT3 origin,XMFLOAT3 
                 }
                 continue;
             }
+            if(distance<=1) {
+                contact(0,scale(closest,-1/distance),index);
+                continue;
+            }
             if(deepest>0)continue;
             float denominator=dot(face,velocity),plane=dot(face,t.a);
             if(std::abs(denominator)>1e-8f)for(float side:{-1.f,1.f}) {

@@ -39,6 +39,9 @@ struct CourseScene {
     std::vector<SceneChunk> chunks;
     std::vector<SceneRecord> records;
 };
-struct Scene { std::vector<CourseScene> courses; };
+struct Scene {
+    std::vector<CourseScene> courses;
+    const CourseScene& courseById(uint32_t id) const;
+};
 Scene loadScene(const std::filesystem::path& path);
 }

@@ -1,4 +1,5 @@
 #include "player.h"
+#include "asset_bundle.h"
 #include "world.h"
 #include <algorithm>
 #include <cmath>
@@ -243,7 +244,7 @@ void ownedProbe(const std::filesystem::path& assets) {
 int main(int argc,char** argv) {
     try {
         stationaryAndRunning();supportLossAndReset();jumpDispatch();strictExpiredQueueDoesNotLatchHeld();ordinaryLandingBuffer();
-        if(argc==2)ownedProbe(argv[1]);else expect(argc==1,"Use NativeConveyorTests [asset-directory]");
+        if(argc==2)ownedProbe(assetDirectory(argv[1]));else expect(argc==1,"Use NativeConveyorTests [asset-directory]");
         std::cout<<"Native conveyor authored motors, relative/action decomposition, one-shot carry, jump dispatch, strict queue eligibility and reset contracts passed\n";
         return 0;
     }catch(const std::exception& error) { std::cerr<<error.what()<<'\n';return 1; }

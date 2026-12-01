@@ -1,4 +1,5 @@
 #include "player.h"
+#include "asset_bundle.h"
 #include "world.h"
 #include <cmath>
 #include <iostream>
@@ -61,7 +62,7 @@ int main(int argc,char** argv) {
         require(climber.grounded&&climber.position.x>1.5f&&std::abs(climber.position.z-climber.position.x*.25f)<.0002f,
                 "Native ground motion lost its slope-tangent displacement");
         if(argc==2||argc==4||argc==5) {
-            std::filesystem::path assets=argv[1];auto owned=loadModel(assets/"character.dne");auto tuning=loadMovementSettings(assets/"movement.dnp");
+            const auto assets=assetDirectory(argv[1]);auto owned=loadModel(assets/"character.dne");auto tuning=loadMovementSettings(assets/"movement.dnp");
             auto courses=loadCollision(assets/"static-collision.dnc");auto world=loadWorld(assets/"world.dnw");
             if(argc==4||argc==5) {
                 require(argc!=5||std::string(argv[4])=="startup","Unknown native replay start state");

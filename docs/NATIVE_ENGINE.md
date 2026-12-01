@@ -64,7 +64,7 @@ To try native movement on the static course geometry:
 
 A/D leaves startup and moves, Space jumps with hold-dependent height, R respawns at the last registered checkpoint and Tab starts another course. Controllers use the left stick and A. Until a checkpoint registers, R uses the authored starting STARTPOS. This mode has a following camera, native static collision and the partial trigger session, with no save writes. Rebuild/reconvert for the actor bundle. Supported hammer controllers accept scene-script reset/resume commands, but group activation and hit responses remain unfinished. Gaps and obstacles cannot yet be treated as a faithful playable replacement. Automatic failure handling remains pending.
 
-The independent executable is `build_native/engine/engine/Release/DoritosNativeEngine.exe`; prepared assets are under `build_native/engine_inputs/`.
+The independent executable is `build_native/engine/engine/Release/DoritosNativeEngine.exe`; prepared assets are under `build_native/engine_inputs/`. The converter writes a complete bundle before atomically updating `active-bundle.txt`. The engine and native test executables accept the asset root or a specific bundle directory. To inspect individual files, open the directory named in `active-bundle.txt`. Older flat asset directories also load. Published bundles are retained for running previews.
 
 ## Verify independence and behavior
 
