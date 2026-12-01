@@ -13,6 +13,23 @@ template<class Function> void rejects(Function action) {
     bool rejected=false; try { action(); }catch(const std::runtime_error&){rejected=true;}
     expect(rejected,"Invalid native data was accepted");
 }
+void rotatedWedgeSlide() {
+    using namespace DirectX;
+    const auto side=XMVector3Normalize(XMVectorSet(1,2,3,0));
+    const auto edge=XMVector3Normalize(XMVector3Cross(side,XMVectorSet(2,-1,1,0)));
+    const auto up=XMVector3Normalize(XMVector3Cross(edge,side));
+    auto point=[](XMVECTOR v) { XMFLOAT3 result;XMStoreFloat3(&result,v);return result; };
+    auto wall=[&](float sign) {
+        const auto normal=XMVector3Normalize(side*sign+up*.003f);
+        const auto center=normal*-.999995f;
+        const auto span=XMVector3Normalize(XMVector3Cross(edge,normal))*2;
+        return Triangle{point(center-edge*2-span),point(center+edge*2-span),point(center+span)};
+    };
+    CollisionScene wedge({wall(1),wall(-1)});
+    auto moved=wedge.moveEllipsoid({},{1,1,1},point((edge-up)*.01f));
+    expect(moved.constrained&&near(XMVectorGetX(XMVector3Dot(XMLoadFloat3(&moved.position),edge)),.01f),
+           "Rotated narrow wedge discarded motion along its shared edge");
+}
 int main() {
     try {
         Model model; model.bones.resize(2); model.bones[1].parent=0;
@@ -93,12 +110,20 @@ int main() {
         auto grazing=collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,-2});
         expect(grazing&&grazing->fraction==0&&near(grazing->normal.z,1),"Shallow initial overlap missed inward motion");
         expect(!collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,1}),"Shallow contact blocked separation");
+        rotatedWedgeSlide();
         constexpr float sine=.17364818f,cosine=.98480775f;
         CollisionScene wedge({{{-10,0,0},{10,0,0},{0,10*sine,10*cosine}},
                               {{-10,0,0},{10,0,0},{0,-10*sine,10*cosine}}});
         auto alongEdge=wedge.moveEllipsoid({0,0,.999995f/sine},{1,1,1},{.1f,0,-.1f});
         expect(alongEdge.constrained&&near(alongEdge.position.x,.1f),"Two shallow contacts discarded shared-edge motion");
         CollisionScene floor({{{-10,-10,0},{10,-10,0},{0,10,0}}});
+        expect(!floor.sweepEllipsoid({.345f,1.23f,1},{1,1,1},{.01f,0,0}),"Flat face produced a spurious tangential contact");
+        auto tinyStep=floor.moveEllipsoid({0,0,1},{1,1,1},{5e-7f,0,-1e-8f});
+        expect(std::abs(tinyStep.position.x-5e-7f)<1e-10f,"Contact discarded a sub-micrometer tangent");
+        constexpr float radius=.00002f;
+        CollisionScene diagonal({{{0,-8,0},{1024,-8,1024},{0,8,0}}});
+        expect(diagonal.sweepEllipsoid({0,0,radius*1.41421356f*.999999f},{radius,radius,radius},{500,0,499.99976f}).has_value(),
+               "Large grazing displacement crossed a face for small ellipsoid radii");
         auto scaled=floor.moveEllipsoid({0,0,.25f},{1,1,.25f},{.5f,0,-6e-8f});
         expect(near(scaled.position.x,.5f)&&near(scaled.position.z,.25f),"Small inward component blocked scaled floor slide");
         auto steep=floor.moveEllipsoid({0,0,1},{1,1,1},{.01f,0,-100});
