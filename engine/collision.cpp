@@ -51,6 +51,31 @@ XMFLOAT3 closestTriangle(XMFLOAT3 p,const Triangle& t) {
     float va=d3*d6-d5*d4;if(va<=0&&(d4-d3)>=0&&(d5-d6)>=0)return add(t.b,scale(sub(t.c,t.b),(d4-d3)/((d4-d3)+(d5-d6))));
     float inverse=1/(va+vb+vc);return add(t.a,add(scale(ab,vb*inverse),scale(ac,vc*inverse)));
 }
+// The closest feasible displacement in three dimensions is the input, a
+// projection onto a face or shared edge, or zero at a closed corner.
+XMFLOAT3 slideAgainstContacts(XMFLOAT3 motion,const std::vector<XMFLOAT3>& normals) {
+    auto allowed=[&](XMFLOAT3 candidate) {
+        return std::all_of(normals.begin(),normals.end(),[&](XMFLOAT3 normal){return dot(candidate,normal)>=-1e-7f;});
+    };
+    if(allowed(motion))return motion;
+    XMFLOAT3 best{};
+    float bestError=dot(motion,motion);
+    auto consider=[&](XMFLOAT3 candidate) {
+        auto difference=sub(candidate,motion);
+        float error=dot(difference,difference);
+        if(error<bestError&&allowed(candidate)) { best=candidate;bestError=error; }
+    };
+    for(size_t i=0;i<normals.size();++i) {
+        auto normal=normals[i];
+        consider(sub(motion,scale(normal,dot(motion,normal))));
+        for(size_t j=0;j<i;++j) {
+            auto edge=cross(normal,normals[j]);
+            float squared=dot(edge,edge);
+            if(squared>1e-12f)consider(scale(edge,dot(motion,edge)/squared));
+        }
+    }
+    return best;
+}
 std::optional<float> quadraticFirst(float a,float b,float c,float maximum) {
     if(a<1e-16f)return std::nullopt;
     double discriminant=double(b)*b-4*double(a)*c;if(discriminant<0)return std::nullopt;
@@ -217,7 +242,7 @@ CollisionMove CollisionScene::moveEllipsoid(XMFLOAT3 origin,XMFLOAT3 radii,XMFLO
             float length=std::sqrt(dot(remaining,remaining));float fraction=std::max(0.f,hit->fraction-(length>0?1e-4f/length:0));
             result.position=add(result.position,scale(remaining,fraction));remaining=scale(remaining,1-fraction);
         }
-        for(auto normal:result.normals) { float into=dot(remaining,normal);if(into<0)remaining=sub(remaining,scale(normal,into)); }
+        remaining=slideAgainstContacts(remaining,result.normals);
         if(dot(remaining,remaining)<1e-12f&&!hit->penetrating)break;
     }
     return result;

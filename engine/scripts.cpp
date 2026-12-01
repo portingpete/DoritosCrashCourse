@@ -45,7 +45,7 @@ struct ScriptVm::Impl {
     struct HostValue { ScriptObjectPtr object; };
     static constexpr const char* objectType="Doritos.NativeScriptObject";
     lua_State* root=nullptr;
-    int globals=LUA_NOREF;
+    int globals=LUA_NOREF,objectCache=LUA_NOREF;
     size_t memory=0,limit;
     uint32_t instructionLimit,remaining=0;
     double clock=0;
@@ -174,6 +174,10 @@ struct ScriptVm::Impl {
         } else {
             const auto& object=std::get<ScriptObjectPtr>(result);
             if(!object) { lua_pushnil(state);return; }
+            lua_rawgeti(state,LUA_REGISTRYINDEX,owner(state).objectCache);
+            lua_pushlightuserdata(state,object.get());lua_rawget(state,-2);
+            if(!lua_isnil(state,-1)) { lua_remove(state,-2);return; }
+            lua_pop(state,1);
             // Look up the metatable before taking ownership: any allocation
             // failure must occur either before construction or after __gc is
             // installed on this userdata.
@@ -181,6 +185,8 @@ struct ScriptVm::Impl {
             auto storage=lua_newuserdata(state,sizeof(HostValue));
             new(storage) HostValue{object};
             lua_pushvalue(state,-2);lua_setmetatable(state,-2);
+            lua_remove(state,-2);
+            lua_pushlightuserdata(state,object.get());lua_pushvalue(state,-2);lua_rawset(state,-4);
             lua_remove(state,-2);
         }
     }
@@ -329,6 +335,11 @@ struct ScriptVm::Impl {
         // globals. Other tables retain the standard raw operations.
         lua_pushcfunction(state,rawGet);lua_setglobal(state,"rawget");
         lua_pushcfunction(state,rawSet);lua_setglobal(state,"rawset");
+        // Reuse a live userdata for every reference, including Lua table keys.
+        // Weak values let the normal Lua finalizer release the native object.
+        lua_newtable(state);lua_newtable(state);
+        lua_pushliteral(state,"v");lua_setfield(state,-2,"__mode");lua_setmetatable(state,-2);
+        vm.objectCache=luaL_ref(state,LUA_REGISTRYINDEX);
         luaL_newmetatable(state,objectType);
         lua_pushcfunction(state,collectObject);lua_setfield(state,-2,"__gc");
         lua_pushcfunction(state,indexObject);lua_setfield(state,-2,"__index");

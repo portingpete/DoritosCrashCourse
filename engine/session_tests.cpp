@@ -46,7 +46,8 @@ CourseScene scene() {
 }
 const char* checkpointLibrary=R"(
 function NativeCheckpoint()
-    assert(me == scene[me.Name] and me == owner and me ~= collided)
+    local visited = {[me] = true}
+    assert(me == owner and me ~= collided and visited[scene[me.Name]])
     me.Resources[2]='FXFX:native-flame'
     me.Resources[3]='FXFX:native-crowd'
     assert(game.GetPlayerCount()==1)
@@ -63,11 +64,17 @@ void contextCheckpointAndRespawn() {
     bool missing=false;
     try { (void)sparse.courseById(0); } catch(const std::runtime_error&) { missing=true; }
     check(missing,"Missing scene ID silently selected another course");
+    sparse.courses.insert(sparse.courses.begin(),scene());
+    check(sparse.nextCourseId(0)==7&&sparse.nextCourseId(7)==0,"Cycling failed to skip missing course IDs");
     auto model=testModel();auto settings=testSettings();CoursePlayer player(model,settings);player.reset({-100,0,0});
     auto authored=scene();std::vector<ScriptChunk> scripts={source(checkpointLibrary),source("NativeCheckpoint()","first"),
         source("NativeCheckpoint()","second"),source("me.Resources[4]='FXFX:respawn'","first","OnRespawnScript")};
     authored.records[1].scripts={reference(scripts,1),reference(scripts,3)};
     authored.records[2].scripts={reference(scripts,2)};
+    validateSceneScripts(authored,scripts);
+    bool missingScript=false;
+    try { validateSceneScripts(authored,{}); } catch(const std::runtime_error&) { missingScript=true; }
+    check(missingScript,"Preflight accepted unresolved scene commands");
     CourseSession session(authored,scripts,2,settings.feetOffset,settings.feetRadii);
     check(session.lastCheckpoint()==&authored.records[0]&&session.checkpointCount()==0,"Session defaulted to a Mode1 checkpoint");
     check(session.requestRespawn(),"Initial Mode0 STARTPOS could not respawn");session.tick(player,.1);

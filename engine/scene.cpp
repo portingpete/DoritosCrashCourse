@@ -36,6 +36,11 @@ const CourseScene& Scene::courseById(uint32_t id) const {
     need(found!=courses.end(),"Requested course is missing from native scene catalog");
     return *found;
 }
+uint32_t Scene::nextCourseId(uint32_t current) const {
+    need(!courses.empty(),"Cannot cycle an empty native scene catalog");
+    auto next=std::find_if(courses.begin(),courses.end(),[current](const auto& course){return course.id>current;});
+    return (next==courses.end()?courses.front():*next).id;
+}
 Scene loadScene(const std::filesystem::path& path) {
     AssetReader input(path);Scene scene;
     need(input.read<uint32_t>()==0x31534e44&&input.read<uint32_t>()==1,"Unsupported independent scene asset");

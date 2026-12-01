@@ -111,6 +111,19 @@ bool sameLocation(const SceneScriptReference& reference,const ScriptChunk& chunk
     return reference.source==chunk.source&&reference.type==chunk.type&&reference.actor==chunk.actor&&reference.field==chunk.field&&
            reference.ordinal==chunk.ordinal&&reference.index==chunk.index;
 }
+const ScriptChunk& referencedScript(const SceneScriptReference& reference,const std::vector<ScriptChunk>& scripts) {
+    requireSession(reference.mode==2&&reference.catalogIndex>=0&&size_t(reference.catalogIndex)<scripts.size(),
+                   "Native session script reference is unavailable");
+    const auto& chunk=scripts[size_t(reference.catalogIndex)];
+    requireSession(sameLocation(reference,chunk),"Native session script location differs from catalog");
+    return chunk;
+}
+}
+
+void validateSceneScripts(const CourseScene& scene,const std::vector<ScriptChunk>& scripts) {
+    for(const auto& record:scene.records)for(const auto& reference:record.scripts) {
+        if(reference.mode==2)(void)referencedScript(reference,scripts);
+    }
 }
 
 struct CourseSession::Impl {
@@ -327,10 +340,7 @@ struct CourseSession::Impl {
         auto& record=scene.records[index];
         for(auto& reference:record.scripts)if(reference.field==field) {
             try {
-                requireSession(reference.mode==2&&reference.catalogIndex>=0&&size_t(reference.catalogIndex)<scripts.size(),
-                               "Native session script reference is unavailable");
-                auto& chunk=scripts[size_t(reference.catalogIndex)];
-                requireSession(sameLocation(reference,chunk),"Native session script location differs from catalog");
+                const auto& chunk=referencedScript(reference,scripts);
                 auto invocation=actors[index];
                 bool sendToToucher=field=="Command"&&record.sendToToucher;
                 ScriptContext context{{"me",sendToToucher?fighter:invocation},{"owner",invocation},{"collided",fighter}};

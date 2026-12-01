@@ -523,8 +523,9 @@ int wmain(int argc,wchar_t** argv) {
         if(model.courses.size()!=15)throw std::runtime_error("Native character requires the complete course catalog");
         std::cout<<"[INDEPENDENT ENGINE] bones="<<model.bones.size()<<" courses="<<model.courses.size()<<" clips="<<model.clips.size()<<" no_xex=1 no_guest_memory=1\n";
         if(option.check) {
+            std::vector<ScriptChunk> chunks;
             if(option.coursePlay||std::filesystem::exists(option.assets/L"scripts.dnl")) {
-                localPath(option.assets/L"scripts.dnl");auto chunks=loadScripts(option.assets/L"scripts.dnl");ScriptVm vm;
+                localPath(option.assets/L"scripts.dnl");chunks=loadScripts(option.assets/L"scripts.dnl");ScriptVm vm;
                 for(auto& chunk:chunks)vm.validate(chunk.code,chunk.source+":"+chunk.actor+":"+chunk.field);
                 std::cout<<"[NATIVE SCRIPT CHECK] compiled_chunks="<<chunks.size()<<" native_lua=1 scene_bindings=partial\n";
             }
@@ -547,7 +548,7 @@ int wmain(int argc,wchar_t** argv) {
                 std::cout<<"[NATIVE WORLD CHECK] courses="<<world.courses.size()<<" meshes="<<world.meshes.size()<<" materials="<<world.materials.size()<<" instances="<<count<<'\n';
                 localPath(option.assets/L"static-collision.dnc");auto collisions=loadCollision(option.assets/L"static-collision.dnc");size_t triangles=0;
                 for(size_t i=0;i<collisions.size();++i) {
-                    triangles+=collisions[i].scene.triangleCount();auto hit=collisions[i].scene.ray(world.courses[i].spawn,{0,0,-1},10);
+                    triangles+=collisions[i].scene.triangleCount();auto hit=collisions[i].scene.ray(world.courses[i].spawn,{0,0,-1},10,true);
                     if(!hit||hit->distance>2||hit->normal.z<.5f)throw std::runtime_error("Native collision cannot find authored starting platform");
                 }
                 std::cout<<"[NATIVE COLLISION CHECK] courses="<<collisions.size()<<" static_triangles="<<triangles<<" spawn_floor_rays=15\n";
@@ -562,7 +563,11 @@ int wmain(int argc,wchar_t** argv) {
                 auto environment=loadEnvironment(option.assets/L"environment.dnv");auto backdrop=loadWorld(option.assets/L"environment-world.dnw");
                 auto scene=loadScene(option.assets/L"scene.dns");size_t records=0,boxes=0;
                 for(const auto& level:scene.courses) { records+=level.records.size();for(const auto& record:level.records)boxes+=record.boxes.size(); }
-                if(backdrop.courses.size()!=15||scene.courses.size()!=15)throw std::runtime_error("Native scene catalog is incomplete");
+                if(option.coursePlay) {
+                    (void)scene.courseById(option.level);
+                    for(const auto& level:scene.courses)validateSceneScripts(level,chunks);
+                }
+                if(backdrop.courses.size()!=15||(!option.coursePlay&&scene.courses.size()!=15))throw std::runtime_error("Native scene catalog is incomplete");
                 std::cout<<"[NATIVE SCENE CHECK] stages="<<environment.stages.size()<<" environment_meshes="<<backdrop.meshes.size()<<" trigger_records="<<records<<" trigger_boxes="<<boxes<<'\n';
                 if(std::filesystem::exists(option.assets/L"actors.dna")) {
                     auto actors=loadActors(option.assets/L"actors.dna");size_t instances=0,attachments=0;
@@ -625,7 +630,7 @@ int wmain(int argc,wchar_t** argv) {
             scene=loadScene(option.assets/L"scene.dns");scriptChunks=loadScripts(option.assets/L"scripts.dnl");
             session=std::make_unique<CourseSession>(scene->courseById(option.level),scriptChunks,model.courses[option.level].theme,settings.feetOffset,settings.feetRadii,
                 [&](uint32_t chunk,std::string_view name){return dynamics?dynamics->lookup(chunk,name):ScriptObjectPtr{};});
-            auto hit=collisions[option.level].scene.ray(actor->position,{0,0,-1},10);
+            auto hit=collisions[option.level].scene.ray(actor->position,{0,0,-1},10,true);
             if(!hit)throw std::runtime_error("Native player start has no static floor");baseHeight=hit->position.z;
         }
         if(option.verifyConveyors)return verifyConveyors(option,window,renderer,model,*world,*backdrop,*environment,*actor,collisions[0].scene);
@@ -652,7 +657,8 @@ int wmain(int argc,wchar_t** argv) {
             }
             pendingJump|=jump&&!previousJump; previousJump=jump;
             if(tab&&!previousTab) {
-                course=(course+1)%unsigned(model.courses.size());if(world)focus=world->courses[course].spawn;
+                course=scene?scene->nextCourseId(course):(course+1)%unsigned(model.courses.size());
+                if(world)focus=world->courses[course].spawn;
                 if(actors)dynamics=std::make_unique<CourseActorSystem>(*actors,course);
                 if(actor) {
                     actor->reset(focus,CourseStart::Startup,model.courses[course].theme);

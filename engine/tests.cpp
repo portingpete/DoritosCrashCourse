@@ -93,6 +93,11 @@ int main() {
         auto grazing=collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,-2});
         expect(grazing&&grazing->fraction==0&&near(grazing->normal.z,1),"Shallow initial overlap missed inward motion");
         expect(!collision.sweepEllipsoid({5.25f,5.25f,.999995f},{1,1,1},{0,0,1}),"Shallow contact blocked separation");
+        constexpr float sine=.17364818f,cosine=.98480775f;
+        CollisionScene wedge({{{-10,0,0},{10,0,0},{0,10*sine,10*cosine}},
+                              {{-10,0,0},{10,0,0},{0,-10*sine,10*cosine}}});
+        auto alongEdge=wedge.moveEllipsoid({0,0,.999995f/sine},{1,1,1},{.1f,0,-.1f});
+        expect(near(alongEdge.position.x,.1f),"Two shallow contacts discarded shared-edge motion");
         auto moved=collision.moveEllipsoid({5,5,2},{.5f,.5f,.8f},{2,0,-100});
         expect(near(moved.position.x,7)&&std::abs(moved.position.z-.8f)<.001f,"Native slide lost floor-tangent displacement");
         auto overlap=collision.moveEllipsoid({5,5,.25f},{.5f,.5f,.5f},{});

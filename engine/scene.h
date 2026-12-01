@@ -42,6 +42,7 @@ struct CourseScene {
 struct Scene {
     std::vector<CourseScene> courses;
     const CourseScene& courseById(uint32_t id) const;
+    uint32_t nextCourseId(uint32_t current) const;
 };
 Scene loadScene(const std::filesystem::path& path);
 }

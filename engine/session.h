@@ -5,6 +5,7 @@
 #include <memory>
 
 namespace Doritos::Engine {
+void validateSceneScripts(const CourseScene& scene,const std::vector<ScriptChunk>& scripts);
 struct SessionIssue {
     uint32_t record=UINT32_MAX;
     uint64_t task=0;
