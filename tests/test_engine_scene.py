@@ -191,8 +191,13 @@ class EngineSceneTests(unittest.TestCase):
     def test_owned_all_courses_script_references_and_finish_masks(self):
         source = Path(os.environ['DORITOS_SCENE_ASSET_SOURCE'])
         marker = source / 'active-bundle.txt'
-        if marker.is_file():
-            source = source / marker.read_text(encoding='ascii')
+        if marker.exists() or marker.is_symlink():
+            from inspect_pak import _no_links
+            _no_links(marker)
+            name = marker.read_bytes()
+            self.assertRegex(name, rb'\Abundle-[0-9a-f]{64}\Z')
+            source = source / name.decode('ascii')
+            _no_links(source)
         scenes = {path: [SceneRecord(**record) for record in rows] for path, rows in
                   json.loads((source / 'source-scenes.json').read_text()).items()}
         catalog = json.loads((source / 'manifest.json').read_text())['courses']

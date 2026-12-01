@@ -51,23 +51,34 @@ XMFLOAT3 closestTriangle(XMFLOAT3 p,const Triangle& t) {
     float va=d3*d6-d5*d4;if(va<=0&&(d4-d3)>=0&&(d5-d6)>=0)return add(t.b,scale(sub(t.c,t.b),(d4-d3)/((d4-d3)+(d5-d6))));
     float inverse=1/(va+vb+vc);return add(t.a,add(scale(ab,vb*inverse),scale(ac,vc*inverse)));
 }
+double preciseDot(XMFLOAT3 a,XMFLOAT3 b) {
+    return double(a.x)*b.x+double(a.y)*b.y+double(a.z)*b.z;
+}
+bool movingInward(XMFLOAT3 motion,XMFLOAT3 normal) {
+    // Allow cancellation error in the stored float vectors. Pure normal motion
+    // has no cancellation, even when its magnitude is very small.
+    const double terms=std::abs(double(motion.x)*normal.x)+std::abs(double(motion.y)*normal.y)+std::abs(double(motion.z)*normal.z);
+    return preciseDot(motion,normal)<-4*std::numeric_limits<float>::epsilon()*terms;
+}
 // The closest feasible displacement in three dimensions is the input, a
 // projection onto a face or shared edge, or zero at a closed corner.
 XMFLOAT3 slideAgainstContacts(XMFLOAT3 motion,const std::vector<XMFLOAT3>& normals) {
     auto allowed=[&](XMFLOAT3 candidate) {
-        return std::all_of(normals.begin(),normals.end(),[&](XMFLOAT3 normal){return dot(candidate,normal)>=-1e-7f;});
+        return std::all_of(normals.begin(),normals.end(),[&](XMFLOAT3 normal){return !movingInward(candidate,normal);});
     };
     if(allowed(motion))return motion;
     XMFLOAT3 best{};
-    float bestError=dot(motion,motion);
+    double bestLengthSquared=0;
     auto consider=[&](XMFLOAT3 candidate) {
-        auto difference=sub(candidate,motion);
-        float error=dot(difference,difference);
-        if(error<bestError&&allowed(candidate)) { best=candidate;bestError=error; }
+        // Each candidate is an orthogonal projection. The longest feasible
+        // projection preserves the most motion, including tiny tangential steps.
+        double squared=preciseDot(candidate,candidate);
+        if(squared>bestLengthSquared&&allowed(candidate)) { best=candidate;bestLengthSquared=squared; }
     };
     for(size_t i=0;i<normals.size();++i) {
         auto normal=normals[i];
-        consider(sub(motion,scale(normal,dot(motion,normal))));
+        double into=preciseDot(motion,normal)/preciseDot(normal,normal);
+        consider({float(motion.x-into*normal.x),float(motion.y-into*normal.y),float(motion.z-into*normal.z)});
         for(size_t j=0;j<i;++j) {
             auto edge=cross(normal,normals[j]);
             float squared=dot(edge,edge);
@@ -183,8 +194,10 @@ std::optional<SweepHit> CollisionScene::sweepEllipsoid(XMFLOAT3 origin,XMFLOAT3 
     auto velocity=divide(displacement,radii);std::optional<SweepHit> result;float first=1,deepest=0;
     std::vector<uint32_t> stack;if(!nodes.empty())stack.push_back(0);
     auto contact=[&](float time,XMFLOAT3 normal,uint32_t index) {
-        if(time<0||time>first||dot(velocity,normal)>=-1e-7f||deepest>0)return;
-        first=time;result=SweepHit{time,add(origin,scale(displacement,time)),unit(divide(normal,radii)),{},index,false};
+        if(time<0||time>first||deepest>0)return;
+        auto worldNormal=unit(divide(normal,radii));
+        if(!movingInward(displacement,worldNormal))return;
+        first=time;result=SweepHit{time,add(origin,scale(displacement,time)),worldNormal,{},index,false};
     };
     while(!stack.empty()) {
         auto n=nodes[stack.back()];stack.pop_back();

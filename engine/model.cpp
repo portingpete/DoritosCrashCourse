@@ -63,8 +63,19 @@ Model loadModel(const std::filesystem::path& path) {
             need(index<vertices,"Native triangle index outside mesh");
             referenced[index]=true;
         }
-        referencedVertices+=std::count(referenced.begin(),referenced.end(),true);
+        const auto used=std::count(referenced.begin(),referenced.end(),true);
+        referencedVertices+=used;
         need(referencedVertices<=64000,"Native character referenced vertex budget exceeded");
+        if(size_t(used)<mesh.vertices.size()) {
+            std::vector<uint32_t> remap(vertices);
+            uint32_t next=0;
+            for(uint32_t old=0;old<vertices;++old)if(referenced[old]) {
+                remap[old]=next;
+                mesh.vertices[next++]=mesh.vertices[old];
+            }
+            mesh.vertices.resize(next);
+            for(auto& index:mesh.indices)index=remap[index];
+        }
         model.meshes.push_back(std::move(mesh));
     }
     const auto clips=input.count(128);

@@ -32,7 +32,7 @@ Bytes modelFixture(unsigned vertices=3,unsigned referenced=3) {
         for(unsigned j=0;j<4;++j)b.add(0u);
         for(unsigned j=0;j<4;++j)b.add(j==0?1.f:0.f);
     }
-    for(unsigned i=0;i<referenced;++i)b.add(i);
+    for(unsigned i=0;i<referenced;++i)b.add(vertices-referenced+i);
     b.add(1u);b.string("strike");b.add(1.f);b.add(1u);b.add(0u);b.add(2u);
     b.add(0.f);b.transform();b.add(1.f);b.transform(2);b.add(0u);b.add(0u);return b;
 }
@@ -71,7 +71,9 @@ int main(int argc,char** argv) {
         rejects([&]{controller.tick(-1);});rejects([&]{controller.tick(std::numeric_limits<float>::quiet_NaN());});
         const auto modelPath=root/L"actors/test.dne";
         modelFixture(64001,63999).write(modelPath);
-        expect(loadModel(modelPath).meshes.front().indices.size()==63999,"Unused vertices exhausted the character budget");
+        auto compact=loadModel(modelPath).meshes.front();
+        expect(compact.vertices.size()==63999&&compact.indices.front()==0&&compact.indices.back()==63998&&compact.vertices.front().position.y==1,
+               "Native vertex compaction lost referenced geometry or retained unused vertices");
         modelFixture(64002,64002).write(modelPath);
         rejects([&]{loadModel(modelPath);});
         modelFixture().write(modelPath);BundleFixture fixture;

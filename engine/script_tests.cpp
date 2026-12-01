@@ -352,7 +352,7 @@ int main(int argc,char** argv) {
             const std::filesystem::path path=argv[1];
             auto file=path;
             if(std::filesystem::is_directory(path))file=assetDirectory(path)/"scripts.dnl";
-            else if(path.filename()=="scripts.dnl")file=assetDirectory(path.parent_path())/path.filename();
+            else if(!std::filesystem::exists(path)&&path.filename()=="scripts.dnl")file=assetDirectory(path.parent_path())/path.filename();
             auto chunks=loadScripts(file);ScriptVm vm;
             for(auto& chunk:chunks)vm.validate(chunk.code,chunk.source+":"+chunk.actor+":"+chunk.field);
             std::cout<<"Native Lua asset prototypes validated="<<chunks.size()<<"\n";

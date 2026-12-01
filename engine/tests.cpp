@@ -97,7 +97,15 @@ int main() {
         CollisionScene wedge({{{-10,0,0},{10,0,0},{0,10*sine,10*cosine}},
                               {{-10,0,0},{10,0,0},{0,-10*sine,10*cosine}}});
         auto alongEdge=wedge.moveEllipsoid({0,0,.999995f/sine},{1,1,1},{.1f,0,-.1f});
-        expect(near(alongEdge.position.x,.1f),"Two shallow contacts discarded shared-edge motion");
+        expect(alongEdge.constrained&&near(alongEdge.position.x,.1f),"Two shallow contacts discarded shared-edge motion");
+        CollisionScene floor({{{-10,-10,0},{10,-10,0},{0,10,0}}});
+        auto scaled=floor.moveEllipsoid({0,0,.25f},{1,1,.25f},{.5f,0,-6e-8f});
+        expect(near(scaled.position.x,.5f)&&near(scaled.position.z,.25f),"Small inward component blocked scaled floor slide");
+        auto steep=floor.moveEllipsoid({0,0,1},{1,1,1},{.01f,0,-100});
+        expect(near(steep.position.x,.01f)&&near(steep.position.z,1),"Large normal motion erased a small tangent");
+        CollisionScene slope({{{-10,-10,-1.8f},{10,-10,1.8f},{0,10,0}}});
+        auto onSlope=slope.moveEllipsoid({0,0,2.25f},{1,1,1},{1,0,-3});
+        expect(std::abs(onSlope.position.x-.661f)<.002f,"Rounding discarded the feasible slope projection");
         auto moved=collision.moveEllipsoid({5,5,2},{.5f,.5f,.8f},{2,0,-100});
         expect(near(moved.position.x,7)&&std::abs(moved.position.z-.8f)<.001f,"Native slide lost floor-tangent displacement");
         auto overlap=collision.moveEllipsoid({5,5,.25f},{.5f,.5f,.5f},{});
